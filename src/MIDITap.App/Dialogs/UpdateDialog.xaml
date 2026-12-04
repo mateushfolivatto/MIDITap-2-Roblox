@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="MIDITap.App.Dialogs.UpdateDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ct="using:CommunityToolkit.WinUI.UI.Controls"
+    Closing="OnClosing"
+    Style="{ThemeResource MiditapDialogStyle}">
+
+    <!-- 发现新版本的弹窗
+
+         为什么自己画标题与叉号：ContentDialog 没有右上角关闭按钮，只有底部按钮
+         而本弹窗要求"只能通过叉号关闭"，因此叉号必须由本文件提供
+
+         为什么不做成"只按 ESC 关不掉就够了"：点深灰遮罩本来就关不掉（ContentDialog 无此行为）
+         但 ESC 与系统返回键会关，那两条走 OnClosing 里的拦截
+
+         Update dialog
+
+         Why the title and the cross are hand-drawn: ContentDialog has no top-right close button
+         It ships bottom buttons only, and this dialog must close through the cross alone
+         The cross therefore has to come from this file
+
+         Why ESC is not simply ignored: clicking the scrim does not close it to begin with
+         ContentDialog has no such behaviour, but ESC and the system back button do close it
+         Those two are intercepted in OnClosing -->
+
+    <Grid MinWidth="460" Margin="0,8,0,0">
+        <StackPanel Spacing="14">
+
+            <!-- 标题行：标题 + 右上角叉号
+                 Title row: the heading plus the top-right cross -->
+            <Grid>
+                <TextBlock x:Name="TitleText" Style="{ThemeResource MiditapSubtitleStyle}"
+                           VerticalAlignment="Center" Margin="0,0,40,0" TextWrapping="Wrap" />
+                <!-- AutomationProperties.Name 由代码写成当前语言：叉号只有图标，
+                     没有可读名称时屏幕阅读器与自动化测试都无法定位它 -->
+                <Button x:Name="CloseBtn" Click="OnCloseClick"
+                        AutomationProperties.AutomationId="UpdateCloseBtn"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Background="Transparent" BorderThickness="0" Padding="6"
+                        Width="32" Height="32">
+                    <FontIcon Glyph="&#xE711;" FontSize="13" />
+                </Button>
+            </Grid>
+
+            <!-- 版本对照：当前 / 最新
+                 标签与数值**同字号**：字号不同则行盒高度不同，而 VerticalAlignment=Center 居中的是行盒
+                 于是 12px 的标签与 13px 的数值在视觉上底部差半个像素，看起来不齐
+                 层级改由颜色承担（标签用次要色、数值用主色），这也是设置页卡片的既有做法
+
+                 Version pair: current and latest
+                 The label and the value share one FONT SIZE: different sizes give different line-box heights,
+                 and VerticalAlignment=Center centres the line box rather than the text
+                 A 12px label next to a 13px value therefore sits half a pixel off and reads as misaligned
+                 Hierarchy is carried by colour instead (label secondary, value primary),
+                 which is also what the settings cards do -->
+            <Grid ColumnSpacing="12" RowSpacing="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="CurrentLabel" Grid.Row="0" Grid.Column="0"
+                           Style="{ThemeResource MiditapBodyStyle}"
+                           Foreground="{ThemeResource MiditapTextTertiaryBrush}" />
+                <TextBlock x:Name="CurrentValue" Grid.Row="0" Grid.Column="1"
+                           Style="{ThemeResource MiditapBodyStyle}" />
+                <TextBlock x:Name="LatestLabel" Grid.Row="1" Grid.Column="0"
+                           Style="{ThemeResource MiditapBodyStyle}"
+                           Foreground="{ThemeResource MiditapTextTertiaryBrush}" />
+                <TextBlock x:Name="LatestValue" Grid.Row="1" Grid.Column="1"
+                           Style="{ThemeResource MiditapBodyStyle}" />
+            </Grid>
+
+            <!-- 更新内容：整块做成一张卡片，表头点了直接显隐内容，没有任何过渡动画
+
+                 为什么不用 Expander：它的展开/收起动画写在控件模板的 VisualState Storyboard 里，
+                 官方没有开关（文档只给了 IsExpanded 与 ExpandDirection，反射确认无动画相关属性），
+                 只能覆盖模板；而覆盖模板需要整体抄 6 KB 的 SDK 内部 XAML，
+                 实测仅漏掉一个命名空间前缀就让应用启动即崩（0xc000027b）。
+                 自绘之后结构与 SDK 版本无关，行为完全可预期。
+
+                 为什么表头也自绘：见 App.xaml 里 MiditapNotesHeaderButtonStyle 的说明。
+
+                 What is new: the whole block is one card, and its header shows or hides the content outright
+
+                 Why not an Expander: its expand/collapse animation lives in the control template's visual state
+                 storyboards, and there is no official switch (the documentation offers only IsExpanded and
+                 ExpandDirection; reflection confirms no animation-related property), so the template would have
+                 to be replaced wholesale. That means copying 6 KB of the SDK's internal XAML, and a single missing
+                 namespace prefix was measured to crash the app on launch (0xc000027b).
+                 Drawn here, the structure is independent of the SDK version and behaves predictably.
+
+                 Why the header is drawn too: see MiditapNotesHeaderButtonStyle in App.xaml.
+
+                 配色说明：内容区里代码块、行内代码、引用、表格的背景一律透明
+                 该 markdown 控件的默认样式给每一类元素都配了自己的底色，与本节的主题字典无关；
+                 保留任何一层，弹窗里就会出现"框中框"，而用户看到的应当是同一块灰
+                 表格的描边是唯一保留的：没有它列与列的归属就看不出来，而它是线不是底色
+
+                 Colours: any background on a code block, inline run, quote or table inside the content is transparent
+                 The markdown control's default style gives each element type a tone of its own, unrelated to these theme dictionaries
+                 Keeping any of them turns the dialog into a stack of nested frames, when the user should see one grey surface
+                 The table border is the one thing kept: without it the columns cannot be told apart, and a line is not a background -->
+            <Border x:Name="NotesCard"
+                    CornerRadius="8"
+                    Background="{ThemeResource MiditapSurfaceAltBrush}"
+                    BorderBrush="{ThemeResource MiditapSubtleBorderBrush}"
+                    BorderThickness="1">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Button x:Name="NotesToggle" Grid.Row="0"
+                            AutomationProperties.AutomationId="UpdateNotesToggle"
+                            Style="{ThemeResource MiditapNotesHeaderButtonStyle}"
+                            Click="OnNotesToggled">
+                        <Grid>
+                            <!-- 右侧 28 留给箭头：长标题不会压到它上面
+                                 The 28 on the right is reserved for the chevron, so a long title never runs under it -->
+                            <TextBlock x:Name="NotesHeaderText"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,28,0"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource MiditapTextPrimaryBrush}" />
+                            <!-- 初始朝上：正文默认展开，箭头表示"点了会收起" -->
+                            <!-- Points up initially: the body starts expanded, so the chevron means "clicking collapses" -->
+                            <FontIcon x:Name="NotesChevron"
+                                      HorizontalAlignment="Right" VerticalAlignment="Center"
+                                      FontSize="12"
+                                      Glyph="&#xE70E;"
+                                      Foreground="{ThemeResource MiditapTextSecondaryBrush}" />
+                        </Grid>
+                    </Button>
+
+                    <!-- 表头与内容之间一条分隔线：同在一张卡片里，没有它两块会连成一片
+                         A divider between header and content: they share one card, and without it the two run together -->
+                    <!-- 默认展开：正文第一行就是发布页入口，收起会让它在打开弹窗时看不见 -->
+                    <!-- Expanded by default: the first line of the body is the release page entry, and collapsing it
+                         would hide that entry the moment the dialog opens -->
+                    <Border x:Name="NotesBodyHost" Grid.Row="1" Visibility="Visible"
+                            BorderBrush="{ThemeResource MiditapSubtleBorderBrush}"
+                            BorderThickness="0,1,0,0">
+                        <ScrollViewer x:Name="NotesBody"
+                                      MaxHeight="260"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                      Padding="16,12,10,12">
+                        <StackPanel Spacing="10">
+                            <!-- 发布页入口：原先由操作行里的「前往发布页」按钮承担，现在放在正文最顶端
+                                 单独一段文字而不是拼进 markdown：拼进去就要依赖控件对链接的渲染与点击行为，
+                                 而这里用 Hyperlink 自己发起导航，行为与原来的按钮完全一样
+                                 两个 Run 之间不能有换行与缩进：XAML 会把那段空白当成正文，前缀与链接之间于是多出空格
+
+                                 The release page entry: it used to be the "open release page" button in the action row
+                                 and now sits at the very top of the body
+                                 A separate line rather than text spliced into the markdown: splicing would rely on how
+                                 the control renders and handles links, while a Hyperlink navigates from here and
+                                 behaves as the button did
+                                 No line break or indentation between the two Runs: XAML keeps that whitespace as text,
+                                 so the prefix and the link would be separated by extra spaces -->
+                            <TextBlock x:Name="ReleasePageLine"
+                                       Style="{ThemeResource MiditapBodyStyle}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource MiditapTextSecondaryBrush}"><Run x:Name="ReleasePageLabel" /><Hyperlink x:Name="ReleasePageLink" Click="OnOpenPageClick" Foreground="{ThemeResource MiditapAccentBrush}" /></TextBlock>
+                            <ct:MarkdownTextBlock x:Name="NotesMd"
+                                                      Background="Transparent"
+                                                      Foreground="{ThemeResource MiditapTextPrimaryBrush}"
+                                                      CodeBackground="Transparent"
+                                                      CodeBorderBrush="Transparent"
+                                                      CodeForeground="{ThemeResource MiditapTextPrimaryBrush}"
+                                                      InlineCodeBackground="Transparent"
+                                                      InlineCodeBorderBrush="Transparent"
+                                                      InlineCodeForeground="{ThemeResource MiditapTextPrimaryBrush}"
+                                                      QuoteBackground="Transparent"
+                                                      QuoteBorderBrush="{ThemeResource MiditapSubtleBorderBrush}"
+                                                      QuoteForeground="{ThemeResource MiditapTextPrimaryBrush}"
+                                                      TableBorderBrush="{ThemeResource MiditapSubtleBorderBrush}"
+                                                      HorizontalRuleBrush="{ThemeResource MiditapSubtleBorderBrush}"
+                                                      Header1Foreground="{ThemeResource MiditapTextPrimaryBrush}"
+                                                      Header2Foreground="{ThemeResource MiditapTextPrimaryBrush}"
+                                                      Header3Foreground="{ThemeResource MiditapTextPrimaryBrush}"
+                                                      LinkForeground="{ThemeResource MiditapAccentBrush}" />
+                        </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- 发布说明拿不到时的说明
+                 走网页回退路径时 GitHub 只给渲染后的 HTML，markdown 原文无从取得
+                 这里只说明原因，发布页入口统一放在下方按钮行里（那里无论能否取得 markdown 都在）
+
+                 Shown when the release notes cannot be obtained
+                 On the web fallback path GitHub serves rendered HTML only, so the markdown source is out of reach
+                 It explains why and nothing more: the way to the release page lives in the button row below,
+                 which is present whether or not the markdown could be fetched -->
+            <TextBlock x:Name="NotesUnavailableText" Style="{ThemeResource MiditapCaptionStyle}"
+                       TextWrapping="Wrap" Visibility="Collapsed" />
+
+            <!-- 进度区：只在下载/解压阶段出现
+                 Progress area: shown only while downloading or extracting -->
+            <StackPanel x:Name="ProgressArea" Spacing="6" Visibility="Collapsed">
+                <TextBlock x:Name="StatusText" Style="{ThemeResource MiditapBodyStyle}" TextWrapping="Wrap" />
+                <ProgressBar x:Name="ProgressBar" Minimum="0" Maximum="100" Value="0" />
+            </StackPanel>
+
+            <!-- 操作按钮
+                 主操作在最左，放弃性的操作紧随其后，与日志页工具栏、映射编辑弹窗同一条约定
+                 Action buttons
+                 The primary action comes first and the dismissive one right after it,
+                 matching the log toolbar and the mapping editor dialog -->
+            <!-- 操作行：左侧是两个按钮，右侧是「不再提醒」小字
+                 按钮列取 Auto、小字列取 * 并靠右贴边：小字因此始终停在行末，与按钮之间有多少空档都不会叠上去
+                 小字与按钮垂直居中对齐，读起来是同一行而不是掉在下面
+                 刻意不做成按钮：它与两个主操作不是一类东西
+                 仅在启动时自动弹出的那个窗口里出现（由构造参数控制）
+
+                 The action row: two buttons on the left, the "do not remind me" link on the right
+                 The button column is Auto and the link column is * aligned to the right, so the link always sits at the
+                 end of the row and cannot overlap the buttons no matter how much room is left between them
+                 The link is centred vertically so the row reads as one line rather than something dropped below
+                 Deliberately not a button: it is not the same kind of thing as the two main actions
+                 It appears only in the dialog shown automatically at startup (controlled by a constructor argument) -->
+            <!-- 小字贴住行末：右列留 MinWidth，按钮再长也先挤压中间这段空档，不会把小字压出边界 -->
+            <!-- The link hugs the end of the row: the right column carries a MinWidth, so a long button row eats into the
+                 gap in the middle first rather than pushing the link out of bounds -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" MinWidth="0" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                    <Button AutomationProperties.AutomationId="UpdateActionBtn" x:Name="ActionBtn" Click="OnActionClick" Style="{ThemeResource AccentButtonStyle}" />
+                    <Button AutomationProperties.AutomationId="UpdateIgnoreBtn" x:Name="IgnoreBtn" Click="OnIgnoreClick" />
+                </StackPanel>
+
+                <HyperlinkButton Grid.Column="1" x:Name="NeverRemindBtn" Click="OnNeverRemindClick"
+                                 AutomationProperties.AutomationId="UpdateNeverRemindBtn"
+                                 HorizontalAlignment="Right" VerticalAlignment="Center"
+                                 Padding="0" MinHeight="0" FontSize="12"
+                                 Foreground="{ThemeResource MiditapTextTertiaryBrush}" />
+            </Grid>
+        </StackPanel>
+    </Grid>
+</ContentDialog>
